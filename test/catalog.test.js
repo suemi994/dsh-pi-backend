@@ -103,7 +103,8 @@ test('Pi catalog can preview and delete a listed session stored under another pr
     const timestamp = '2026-01-01T00:00:00.000Z';
     const header = { type: 'session', id: 'native', cwd: project, timestamp };
     const transcript = [
-        { type: 'message', id: 'user', parentId: null, message: { role: 'user', content: 'Start' } },
+        { type: 'message', id: 'system', parentId: null, message: { role: 'system', content: 'x'.repeat(84 * 1024) } },
+        { type: 'message', id: 'user', parentId: 'system', message: { role: 'user', content: 'Start' } },
         { type: 'compaction', id: 'compact', parentId: 'user', summary: 'Compacted history' },
         { type: 'branch_summary', id: 'summary', parentId: 'compact', summary: 'Selected branch summary' },
         { type: 'branch_summary', id: 'discarded', parentId: 'user', summary: 'Another branch summary' },
@@ -119,6 +120,8 @@ test('Pi catalog can preview and delete a listed session stored under another pr
     const catalog = createPiCliCatalog();
     const listed = (await catalog.list({ allProjects: true })).find(row => row.cwd === project);
     assert.equal(listed.id, header.id);
+    assert.deepEqual(listed.title, { text: 'Start', source: 'prompt' });
+    assert.equal(listed.description, 'Selected branch summary');
     const preview = await catalog.preview(listed.id, { cwd: listed.cwd, limit: 2 });
     assert.deepEqual(preview.map(entry => entry.text), ['Selected branch summary', 'Latest prompt']);
     assert.equal(preview[0].summary, true);

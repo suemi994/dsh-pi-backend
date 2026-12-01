@@ -44,14 +44,40 @@ export function messageText(message) {
 }
 
 const WINDOW = 64 * 1024;
+const PROMPT_WINDOW = 4 * WINDOW;
+const oneLine = text => text.replace(/[\p{Cc}\s]+/gu, ' ').trim();
+const userPrompt = entry => entry.type === 'message' && entry.message?.role === 'user';
+function firstPromptText(rows) {
+    for (const entry of rows) {
+        if (!userPrompt(entry)) continue;
+        const text = oneLine(messageText(entry.message));
+        if (text) return text;
+    }
+    return '';
+}
+
+function recentMessageText(branch) {
+    for (const entry of branch.toReversed()) {
+        if (entry.type !== 'message' || !['user', 'assistant'].includes(entry.message?.role)) continue;
+        const text = oneLine(messageText(entry.message));
+        if (text) return text;
+    }
+    return '';
+}
+
+function entrySummary(entry) {
+    return (entry.type === 'compaction' || entry.type === 'branch_summary') && typeof entry.summary === 'string'
+        ? entry.summary.trim() : '';
+}
+
 async function describe(path, cwd, id) {
     let file;
     try {
         file = await open(path, 'r');
         const stat = await file.stat();
         if (!stat.isFile() || !stat.size) return;
-        const readWindow = async position => {
-            const buffer = Buffer.alloc(Math.min(WINDOW, stat.size - position));
+        const readWindow = async (position, size = WINDOW) => {
+            const buffer = Buffer.alloc(Math.min(size, stat.size - position));
             const { bytesRead } = await file.read(buffer, 0, buffer.length, position);
             return buffer.toString('utf8', 0, bytesRead);
         };
@@ -64,7 +90,7 @@ async function describe(path, cwd, id) {
             typeof header.cwd !== 'string' || !isAbsolute(header.cwd)) return;
         if (id !== undefined && header.id !== id) return;
         if (cwd && absolute(header.cwd) !== absolute(cwd)) return;
-        const first = entries(stat.size <= WINDOW ? head : head.slice(0, head.lastIndexOf('\n') + 1));
+        const first = entries(stat.size <= WINDOW ? head : head.slice(0, head.lastIndexOf('\n') + 1)).slice(1);
         let tail = first;
         if (stat.size > WINDOW) {
             const trailing = await readWindow(stat.size - WINDOW);
@@ -72,18 +98,26 @@ async function describe(path, cwd, id) {
         }
         const name = tail.findLast(entry => entry.type === 'session_info');
         const title = (typeof name?.name === 'string' ? name.name : '').trim();
-        const prompt = first.find(entry => entry.type === 'message' && entry.message?.role === 'user');
+        let promptText = firstPromptText(first);
+        if (!title && !promptText && stat.size > WINDOW) {
+            // A large opening system message can push the first user prompt out of the usual head window.
+            const opening = await readWindow(0, PROMPT_WINDOW);
+            promptText = firstPromptText(entries(stat.size <= PROMPT_WINDOW ? opening : opening.slice(0, opening.lastIndexOf('\n') + 1)));
+        }
+        const branch = piBranch(tail, tail.findLast(entry => typeof entry.id === 'string')?.id);
+        const summary = branch.findLast(entry => entrySummary(entry));
+        const excerpt = ((summary && oneLine(entrySummary(summary))) || recentMessageText(branch)).slice(0, 240);
+        const displayTitle = (title || promptText || excerpt || basename(header.cwd) || header.cwd).slice(0, 160);
         const model = tail.findLast(entry => entry.type === 'model_change' ||
             (entry.type === 'message' && entry.message?.role === 'assistant' && entry.message.model));
-        const promptText = messageText(prompt?.message).replace(/\s+/g, ' ').trim();
         return {
             path,
             summary: {
                 id: header.id, backendId: 'pi', kind: { kind: 'root' },
-                title: { text: (title || promptText || basename(header.cwd) || header.cwd).slice(0, 160),
-                    source: title ? 'renamed' : promptText ? 'prompt' : 'fallback' },
+                title: { text: displayTitle, source: title ? 'renamed' : promptText ? 'prompt' : 'fallback' },
+                description: excerpt && !excerpt.startsWith(displayTitle) ? excerpt : undefined,
                 cwd: header.cwd, createdAt: Date.parse(header.timestamp) || stat.mtimeMs,
-                updatedAt: stat.mtimeMs, bytes: stat.size, hasPrompt: Boolean(prompt) || stat.size > WINDOW,
+                updatedAt: stat.mtimeMs, bytes: stat.size, hasPrompt: stat.size > WINDOW || first.some(userPrompt),
                 model: model?.modelId ?? model?.message?.model,
                 agentPreset: undefined, label: undefined, branch: undefined, childCount: 0,
             },
@@ -205,10 +239,8 @@ export function createPiCliCatalog() {
             if (!row) return [];
             const preview = (await readPiBranch(row.path)).flatMap(entry => {
                 const at = Date.parse(entry.timestamp) || undefined;
-                if (entry.type === 'compaction' || entry.type === 'branch_summary') {
-                    const text = typeof entry.summary === 'string' ? entry.summary.trim() : '';
-                    return text ? [{ role: 'assistant', text: text.slice(0, 2000), at, summary: true }] : [];
-                }
+                const summary = entrySummary(entry);
+                if (summary) return [{ role: 'assistant', text: summary.slice(0, 2000), at, summary: true }];
                 const role = entry.type === 'message' && entry.message?.role;
                 if (role !== 'user' && role !== 'assistant') return [];
                 const text = messageText(entry.message).trim();

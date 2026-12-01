@@ -425,3 +425,13 @@ diff --git a/lib/types/screens/SessionSupervisor.js b/lib/types/screens/SessionS
 +                }) })), approval !== null && (_jsx(Box, { flexShrink: 0, flexDirection: "column", position: "absolute", bottom: 1, left: 0, width: columns, children: _jsx(ApprovalPanel, { approval: approval, background: approval.agentId !== channel.agentId, onDecide: onApprove }) }))] }));
  }
  /**
+diff --git a/lib/types/components/sessions/SessionListRow.js b/lib/types/components/sessions/SessionListRow.js
+--- a/lib/types/components/sessions/SessionListRow.js
++++ b/lib/types/components/sessions/SessionListRow.js
+@@ -103,4 +103,6 @@
+     if (session.branch !== undefined)
+         facts.push(session.branch);
++    if (session.backendId === 'pi' && session.description)
++        facts.push(session.description);
+     if (session.childCount > 0 && depth === 0) {
+         facts.push(t('session-children', { n: session.childCount }));

@@ -279,7 +279,9 @@ test('real Pi CLI and the backend append to the same native session', { timeout:
         await mkdir(importedDir);
         await writeFile(importedSession, [
             { ...header, id: 'delete-fixture', timestamp },
-            { type: 'message', id: 'f17e0100', parentId: null, timestamp,
+            { type: 'message', id: 'f17e0099', parentId: null, timestamp,
+                message: { role: 'system', content: 'x'.repeat(84 * 1024) } },
+            { type: 'message', id: 'f17e0100', parentId: 'f17e0099', timestamp,
                 message: { role: 'user', content: 'Imported Pi session fixture' } },
             { type: 'compaction', id: 'f17e0101', parentId: 'f17e0100', timestamp,
                 summary: 'Imported Pi summary fixture', firstKeptEntryId: 'f17e0100', tokensBefore: 100 },
@@ -340,6 +342,7 @@ test('real Pi CLI and the backend append to the same native session', { timeout:
         await waitForPane(turns[0][0]);
         await waitForPane(`Recent message · ${turns[0][1]}`);
         await waitForPane('Imported Pi session fixture');
+        await waitForPane('Imported Pi summary fixture');
         await tmux('send-keys', 'Down');
         await waitForPane('Session summary · Imported Pi summary fixture');
         await tmux('send-keys', 'C-d');
