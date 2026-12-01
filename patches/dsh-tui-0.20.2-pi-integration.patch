@@ -355,7 +355,14 @@ diff --git a/lib/types/i18n.js b/lib/types/i18n.js
 index 01c95b0..990d49b 100644
 --- a/lib/types/i18n.js
 +++ b/lib/types/i18n.js
-@@ -1080,6 +1080,7 @@ const dict = {
+@@ -609,4 +609,6 @@
+     'supervisor-archived': { zh: '已归档会话「{{name}}」', en: 'Archived session {{name}}' },
+     'supervisor-hint-session-rename': { zh: '输入新标题 · **Enter** 保存 · Esc 取消', en: 'Type a new title · **Enter** save · Esc cancel' },
++    'supervisor-pi-summary': { zh: '会话摘要', en: 'Session summary' },
++    'supervisor-pi-preview': { zh: '最近消息', en: 'Recent message' },
+     'supervisor-delete-confirm': { zh: '删除会话「{{name}}」？对话记录会从磁盘移除 · **Enter** 确认 · Esc 取消', en: 'Delete session {{name}}? Its transcript is removed from disk · **Enter** confirm · Esc cancel' },
+     'supervisor-delete-current': { zh: '不能删除当前正在使用的会话', en: 'The session you are attached to cannot be deleted' },
+@@ -1080,6 +1082,7 @@ const dict = {
      'input-image-paste-limit': { zh: '图片数量超过当前配置的单条消息上限', en: 'Image count exceeds the per-message limit for this profile' },
      'input-image-format-unsupported': { zh: '剪贴板图片格式不受支持；请使用 PNG、JPEG、WebP 或 GIF', en: 'Clipboard image format is unsupported; use PNG, JPEG, WebP, or GIF' },
      'input-pending-steer-label': { zh: '插话 · 下一步送达', en: 'Steer · delivered next' },
@@ -363,3 +370,58 @@ index 01c95b0..990d49b 100644
      'input-pending-queue-label': { zh: '排队 · 回合结束后送达', en: 'Queued · delivered after the turn' },
      'input-pending-actions-hint': { zh: '撤回 · Esc 打断并暂存排队消息', en: 'Retract · Esc interrupts and holds the queue' },
      'input-pending-actions-hint-disposed': { zh: '撤回', en: 'Retract' },
+diff --git a/lib/types/screens/SessionSupervisor.js b/lib/types/screens/SessionSupervisor.js
+--- a/lib/types/screens/SessionSupervisor.js
++++ b/lib/types/screens/SessionSupervisor.js
+@@ -65,4 +65,29 @@
+      */
+     const [tab, setTab] = useState(DSH_TAB);
++    const previewId = tab === DSH_TAB && activePane === 'list' && focusedSession?.backendId === 'pi'
++        ? focusedSession.id : undefined;
++    const previewUpdatedAt = previewId === undefined ? undefined : focusedSession.updatedAt;
++    const [preview, setPreview] = useState(undefined);
++    useEffect(() => {
++        if (previewId === undefined)
++            return;
++        let current = true;
++        const timer = setTimeout(() => {
++            void channel.previewSession(previewId).then(entries => {
++                if (!current)
++                    return;
++                const summary = entries.find(entry => entry.summary === true);
++                const excerpt = summary ?? entries.findLast(entry => entry.role === 'assistant') ?? entries.at(-1);
++                const text = excerpt?.text.replace(/[\p{Cc}\s]+/gu, ' ').trim();
++                setPreview({ id: previewId, updatedAt: previewUpdatedAt, summary: summary !== undefined, text });
++            }).catch(() => {});
++        }, 120);
++        return () => {
++            current = false;
++            clearTimeout(timer);
++        };
++    }, [channel, previewId, previewUpdatedAt]);
++    const selectedPreview = preview?.id === previewId && preview?.updatedAt === previewUpdatedAt ? preview : undefined;
++    const previewRows = selectedPreview?.text ? 1 : 0;
+     /** The `+N` dropdown of folded tabs, anchored where it was clicked. */
+     const [tabMenu, setTabMenu] = useState(undefined);
+@@ -485,10 +510,10 @@
+     useEffect(() => { clearTooltip(); }, [selectedPath]);
+     const pathRows = pathLines.length;
+-    const visibleRailCapacity = Math.max(1, railEntryCapacity - Math.ceil(pathRows / WORKSPACE_ROW_LINES));
++    const visibleRailCapacity = Math.max(1, railEntryCapacity - Math.ceil((pathRows + previewRows) / WORKSPACE_ROW_LINES));
+     const railWindowTopIndex = railWindowTop(railFocus, railEntries.length, visibleRailCapacity);
+     const visibleRailRows = railEntries.slice(railWindowTopIndex, railWindowTopIndex + visibleRailCapacity);
+     // The new-session card is row 0; reserve its space and the path bar before
+     // deriving the visible session window, so the focused row never gets clipped.
+-    const capacity = Math.max(1, Math.floor((sessionListHeight - pathRows) / SESSION_ROW_LINES));
++    const capacity = Math.max(1, Math.floor((sessionListHeight - pathRows - previewRows) / SESSION_ROW_LINES));
+     const sessionCapacity = Math.max(1, capacity - 1);
+     let sessionTop = Math.min(Math.max(0, sessionIndex - 1 - sessionCapacity + 1), Math.max(0, visibleSessions.length - sessionCapacity));
+@@ -573,5 +598,7 @@
+                         event.stopImmediatePropagation();
+                         switchTab(hidden.id);
+-                    }, children: _jsx(Text, { children: truncateWidth(` ${index === tabMenu.item ? '❯' : ' '} ${hidden.label}`, tabMenuWidth - 2) }) }, hidden.id))) })), approval !== null && (_jsx(Box, { flexShrink: 0, flexDirection: "column", position: "absolute", bottom: 1, left: 0, width: columns, children: _jsx(ApprovalPanel, { approval: approval, background: approval.agentId !== channel.agentId, onDecide: onApprove }) }))] }));
++                    }, children: _jsx(Text, { children: truncateWidth(` ${index === tabMenu.item ? '❯' : ' '} ${hidden.label}`, tabMenuWidth - 2) }) }, hidden.id))) })), previewRows > 0 && (_jsx(Box, { height: 1, flexShrink: 0, paddingX: 1, children: _jsx(Text, {
++                    dimColor: true, children: truncateWidth(`${t(selectedPreview.summary ? 'supervisor-pi-summary' : 'supervisor-pi-preview')} · ${selectedPreview.text}`, columns - 2),
++                }) })), approval !== null && (_jsx(Box, { flexShrink: 0, flexDirection: "column", position: "absolute", bottom: 1, left: 0, width: columns, children: _jsx(ApprovalPanel, { approval: approval, background: approval.agentId !== channel.agentId, onDecide: onApprove }) }))] }));
+ }
+ /**

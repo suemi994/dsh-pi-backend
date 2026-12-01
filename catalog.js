@@ -44,7 +44,7 @@ export function messageText(message) {
 }
 
 const WINDOW = 64 * 1024;
-async function describe(path, cwd) {
+async function describe(path, cwd, id) {
     let file;
     try {
         file = await open(path, 'r');
@@ -56,12 +56,15 @@ async function describe(path, cwd) {
             return buffer.toString('utf8', 0, bytesRead);
         };
         const head = await readWindow(0);
-        const first = entries(stat.size <= WINDOW ? head : head.slice(0, head.lastIndexOf('\n') + 1));
-        const header = first[0];
+        const newline = head.indexOf('\n');
+        if (newline === -1 && stat.size > WINDOW) return;
+        const [header] = entries(newline === -1 ? head : head.slice(0, newline));
         if (header?.type !== 'session' || typeof header.id !== 'string' ||
             !/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(header.id) ||
             typeof header.cwd !== 'string' || !isAbsolute(header.cwd)) return;
+        if (id !== undefined && header.id !== id) return;
         if (cwd && absolute(header.cwd) !== absolute(cwd)) return;
+        const first = entries(stat.size <= WINDOW ? head : head.slice(0, head.lastIndexOf('\n') + 1));
         let tail = first;
         if (stat.size > WINDOW) {
             const trailing = await readWindow(stat.size - WINDOW);
@@ -90,9 +93,10 @@ async function describe(path, cwd) {
     } finally { await file?.close(); }
 }
 
-async function scan(scope = {}, onPartial) {
+async function scan(scope = {}, onPartial, lookup) {
     const cwd = scope.cwd ?? process.cwd();
     const { dir, grouped } = storage(cwd, scope.allProjects);
+    const filterCwd = lookup?.cwd ?? (scope.allProjects ? undefined : cwd);
     const dirs = grouped
         ? (await dirents(dir)).filter(entry => entry.isDirectory() || entry.isSymbolicLink()).map(entry => join(dir, entry.name))
         : [dir];
@@ -105,7 +109,7 @@ async function scan(scope = {}, onPartial) {
     const rows = [];
     const sorted = () => rows.toSorted((a, b) => b.summary.updatedAt - a.summary.updatedAt || a.path.localeCompare(b.path));
     for (let i = 0; i < paths.length; i += 24) {
-        const batch = await Promise.all(paths.slice(i, i + 24).map(path => describe(path, scope.allProjects ? undefined : cwd)));
+        const batch = await Promise.all(paths.slice(i, i + 24).map(path => describe(path, filterCwd, lookup?.id)));
         rows.push(...batch.filter(Boolean));
         if (onPartial && (i === 0 || i % 240 === 0)) onPartial(sorted().map(row => row.summary));
     }
@@ -113,8 +117,8 @@ async function scan(scope = {}, onPartial) {
 }
 
 export async function resolvePiSession(id, cwd) {
-    const rows = await scan(cwd ? { cwd } : { allProjects: true });
-    const matches = rows.filter(row => row.summary.id === id);
+    // A session listed by its header cwd can live in another Pi session folder.
+    const matches = await scan({ allProjects: true }, undefined, { id, cwd });
     const unique = new Map();
     for (const row of matches) unique.set(await realpath(row.path), row);
     if (unique.size > 1) throw new Error(`Pi session ID is ambiguous: ${id}`);
@@ -196,14 +200,25 @@ export function createPiCliCatalog() {
         async list(scope, onPartial) { return (await scan(scope, onPartial)).map(row => row.summary); },
         async info(id, cwd) { return (await resolvePiSession(id, cwd))?.summary; },
         async preview(id, { cwd, limit = 8 } = {}) {
+            if (limit <= 0) return [];
             const row = await resolvePiSession(id, cwd);
-            if (!row || limit <= 0) return [];
-            return (await readPiBranch(row.path)).flatMap(entry => {
+            if (!row) return [];
+            const preview = (await readPiBranch(row.path)).flatMap(entry => {
+                const at = Date.parse(entry.timestamp) || undefined;
+                if (entry.type === 'compaction' || entry.type === 'branch_summary') {
+                    const text = typeof entry.summary === 'string' ? entry.summary.trim() : '';
+                    return text ? [{ role: 'assistant', text: text.slice(0, 2000), at, summary: true }] : [];
+                }
                 const role = entry.type === 'message' && entry.message?.role;
                 if (role !== 'user' && role !== 'assistant') return [];
-                const text = messageText(entry.message);
-                return text ? [{ role, text: text.slice(0, 2000), at: Date.parse(entry.timestamp) || undefined }] : [];
-            }).slice(-limit);
+                const text = messageText(entry.message).trim();
+                return text ? [{ role, text: text.slice(0, 2000), at }] : [];
+            });
+            const summary = preview.findLast(entry => entry.summary);
+            const recent = preview.filter(entry => !entry.summary || entry === summary).slice(-limit);
+            // Keep the latest checkpoint available even if many exchanges followed it.
+            if (summary && !recent.includes(summary)) recent.splice(0, 1, summary);
+            return recent;
         },
         async delete(id, cwd) {
             const row = await resolvePiSession(id, cwd);

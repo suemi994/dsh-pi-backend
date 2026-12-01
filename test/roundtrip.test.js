@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile as execFileCallback } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -273,6 +273,18 @@ test('real Pi CLI and the backend append to the same native session', { timeout:
     assert.equal(await readFile(file, 'utf8'), seeded);
     const profile = process.env.PI_TUI_TEST_DSH_HOME;
     if (profile) {
+        const importedDir = join(agentDir, 'sessions', '--imported-project--');
+        const importedSession = join(importedDir, 'delete-fixture.jsonl');
+        const timestamp = '2026-01-01T00:00:00.000Z';
+        await mkdir(importedDir);
+        await writeFile(importedSession, [
+            { ...header, id: 'delete-fixture', timestamp },
+            { type: 'message', id: 'f17e0100', parentId: null, timestamp,
+                message: { role: 'user', content: 'Imported Pi session fixture' } },
+            { type: 'compaction', id: 'f17e0101', parentId: 'f17e0100', timestamp,
+                summary: 'Imported Pi summary fixture', firstKeptEntryId: 'f17e0100', tokensBefore: 100 },
+        ].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+        await utimes(importedSession, new Date(timestamp), new Date(timestamp));
         let parentId = entries(seeded).at(-1).id;
         const sidebarEntries = [
             { type: 'custom', customType: 'rpiv-todo-state',
@@ -318,7 +330,7 @@ test('real Pi CLI and the backend append to the same native session', { timeout:
             assert.fail(`TUI context readout stayed at ${previous}:\n${screen}`);
         };
         await tmux('new-session', '-d', '-x', '120', '-y', '40', '-c', cwd, 'env',
-            `HOME=${isolatedHome}`,
+            `HOME=${isolatedHome}`, `PWD=${cwd}`, `XDG_DATA_HOME=${join(isolatedHome, '.local', 'share')}`,
             `DSH_HOME=${profile}`, 'DSH_TUI_LANG=en', ...Object.entries(env).filter(([, value]) => value !== undefined).map(([key, value]) => `${key}=${value}`),
             'dsh-tui', '--backend', 'pi');
         await waitForPane('pi · pi v');
@@ -326,8 +338,18 @@ test('real Pi CLI and the backend append to the same native session', { timeout:
         await waitForPane('/resume');
         await tmux('send-keys', 'Enter');
         await waitForPane(turns[0][0]);
+        await waitForPane(`Recent message · ${turns[0][1]}`);
+        await waitForPane('Imported Pi session fixture');
+        await tmux('send-keys', 'Down');
+        await waitForPane('Session summary · Imported Pi summary fixture');
+        await tmux('send-keys', 'C-d');
+        await waitForPane('Delete session Imported Pi session fixture?');
         await tmux('send-keys', 'Enter');
-        await waitForPane(turns[0][1]);
+        await waitForPane('Deleted session Imported Pi session fixture');
+        await assert.rejects(readFile(importedSession), { code: 'ENOENT' });
+        await waitForPane(/❯[^\n]*roundtrip: seed from Pi CLI/);
+        await tmux('send-keys', 'Enter');
+        await waitForPane(/● seed reply from Pi/);
         await tmux('send-keys', '-l', '/init');
         await waitForPane('Fixture project initialization');
         await tmux('send-keys', '-l', ' --dry-run');
