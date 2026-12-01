@@ -340,6 +340,7 @@ test('real Pi CLI and the backend append to the same native session', { timeout:
         await waitForPane('/resume');
         await tmux('send-keys', 'Enter');
         await waitForPane(turns[0][0]);
+        await waitForPane('Workspaces (1)');
         await waitForPane(`Recent message · ${turns[0][1]}`);
         await waitForPane('Imported Pi session fixture');
         await waitForPane('Imported Pi summary fixture');

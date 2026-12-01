@@ -13,7 +13,7 @@ dsh-tui --backend pi
 
 在 `/kernel` 选择 **pi**，或用 `dsh-tui --backend pi` 启动。进入 Pi 内核后，`/resume` 主会话列表会按工作区显示 Pi 原生会话。用左栏切换项目，右栏选择会话。也可以用 `dsh-tui --backend pi --resume <Pi会话ID>` 打开。等这一轮结束并退出 dsh-tui 后，在原项目目录用 `pi --session <Pi会话ID>` 或 `pi -r` 接手。两个前端使用同一个 Pi 会话 ID 和同一份 JSONL 文件。切换前端时应先退出当前前端，避免两个 Pi 进程同时写入一条会话。
 
-应用宿主补丁后，`/resume` 的会话行会显示可用的压缩或分支摘要，或列出一段近期消息。底部也会显示所选会话的预览。在右栏选中历史会话，按 Ctrl+D，再按 Enter 确认删除。
+应用宿主补丁后，Pi 内核的 `/resume` 左栏按 Pi 原生会话记录中的工作目录分组。会话行会显示可用的压缩或分支摘要，或列出一段近期消息。底部也会显示所选会话的预览。在右栏选中历史会话，按 Ctrl+D，再按 Enter 确认删除。
 
 会话目录默认取 `$PI_CODING_AGENT_DIR/sessions`，未设置时为 `~/.pi/agent/sessions`。如果 Pi 通过 `PI_CODING_AGENT_SESSION_DIR` 使用自定义目录，请为两端使用相同的环境变量。可选的 `PI_MODEL` 指定本插件调用 Pi 时的模型，省略时由 Pi 使用原会话或自己的默认配置。
 
