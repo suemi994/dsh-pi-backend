@@ -452,32 +452,68 @@ diff --git a/lib/types/components/sessions/SessionListRow.js b/lib/types/compone
      if (session.childCount > 0 && depth === 0) {
          facts.push(t('session-children', { n: session.childCount }));
 diff --git a/lib/types/screens/sessionSupervisor/useSessionSupervisor.js b/lib/types/screens/sessionSupervisor/useSessionSupervisor.js
-index 07175fc..4f73fdb 100644
 --- a/lib/types/screens/sessionSupervisor/useSessionSupervisor.js
 +++ b/lib/types/screens/sessionSupervisor/useSessionSupervisor.js
-@@ -54,6 +54,7 @@ export function useSessionSupervisor(input) {
-     // oxlint-disable-next-line typescript/no-unnecessary-condition -- runtime guard: headless hosts pass partial channels
+@@ -55,4 +55,5 @@
      const workspaceLedger = channel.backendCapabilities?.commands.includes('workspace') ?? true;
      const dshBackend = backendId === 'dsh';
 +    const useWorkspaceRegistry = workspaceLedger && backendId !== 'pi';
      const archiveSessions = channel.backendCapabilities?.deleteAction === 'archive';
      const pinsDir = sessionPinsDir(backendId);
-     const [entries, setEntries] = useState([]);
-@@ -343,7 +344,7 @@ export function useSessionSupervisor(input) {
-             })(),
+@@ -156,5 +157,11 @@
+                 existing.count += 1;
+         }
+-        return [...entries, ...[...byCwd.entries()].map(([key, group]) => ({
++        const groups = [...byCwd.entries()];
++        if (backendId === 'pi') {
++            const current = groups.findIndex(([, group]) => samePath(group.path, channel.cwd));
++            if (current > 0)
++                groups.unshift(...groups.splice(current, 1));
++        }
++        return [...entries, ...groups.map(([key, group]) => ({
+                 id: `${UNREGISTERED_RAIL_ID}:${key === '' ? 'unknown' : key}`,
+                 path: group.path === '' ? UNREGISTERED_RAIL_ID : group.path,
+@@ -164,5 +171,5 @@
+                 from: 'unregistered',
+             }))];
+-    }, [entries, listedSessions]);
++    }, [entries, listedSessions, backendId, channel.cwd]);
+     const groupedEntries = useMemo(() => {
+         const groups = new Map();
+@@ -344,5 +351,5 @@
              (async () => {
                  try {
 -                    const registry = typeof channel.listWorkspaceRegistry === 'function' && workspaceLedger
 +                    const registry = typeof channel.listWorkspaceRegistry === 'function' && useWorkspaceRegistry
                          ? await channel.listWorkspaceRegistry()
                          : [];
-                     if (!current())
-@@ -363,7 +364,7 @@ export function useSessionSupervisor(input) {
-             setLoading(false);
+@@ -364,5 +371,5 @@
              setRefreshing(false);
          }
 -    }, [channel, workspaceLedger, channel.cwd, channel.ready, channel.agentBindingGeneration]);
 +    }, [channel, useWorkspaceRegistry, channel.cwd, channel.ready, channel.agentBindingGeneration]);
      React.useEffect(() => {
          void reload();
-     }, [reload]);
+@@ -400,7 +407,12 @@
+         // Without this the group would be dropped on the very next listing pass and
+         // the sessions it was showing would vanish again.
+-        if (selectionManual && selectedUnregisteredId !== undefined
+-            && railEntries.some(entry => entry.id === selectedUnregisteredId))
+-            return;
++        if (selectionManual && selectedUnregisteredId !== undefined) {
++            const index = railEntries.findIndex(entry => entry.id === selectedUnregisteredId);
++            if (index >= 0) {
++                if (backendId === 'pi')
++                    setRailFocus(index);
++                return;
++            }
++        }
+         // The terminal's own directory, registered OR a fallback group: a backend
+         // without the workspace ledger lists every directory as a group of its own,
+@@ -421,5 +433,5 @@
+             return index < 0 || current === index ? current : index;
+         });
+-    }, [railEntries, selectedPath, selectedUnregisteredId, selectionManual, channel.cwd]);
++    }, [railEntries, selectedPath, selectedUnregisteredId, selectionManual, channel.cwd, backendId]);
+     // The cursor indexes the entry list directly (there is no `+` row in front of
+     // it), so a shrinking ledger has to pull it back inside or the last row would

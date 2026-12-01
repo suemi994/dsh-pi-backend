@@ -475,6 +475,37 @@ test('real Pi CLI and the backend append to the same native session', { timeout:
         await tmux('send-keys', 'Enter');
         await waitForPane(new RegExp('❯.*' + turns[2][0]));
         await tmux('send-keys', 'C-u');
+        const otherCwd = join(temp, 'other-project');
+        const otherSession = join(importedDir, 'other-project.jsonl');
+        await mkdir(otherCwd);
+        const otherEntries = entries(seeded);
+        Object.assign(otherEntries[0], { id: 'workspace-sort-fixture', cwd: otherCwd });
+        otherEntries.find(entry => entry.message?.role === 'assistant').message.content = [
+            { type: 'text', text: 'Other project fixture reply' },
+        ];
+        await writeFile(otherSession, otherEntries.map(entry => JSON.stringify(entry)).join('\n') + '\n');
+        const newerThanSeed = new Date(Date.now() + 60_000);
+        await utimes(otherSession, newerThanSeed, newerThanSeed);
+        await tmux('send-keys', '-l', '/resume');
+        await waitForPane('/resume');
+        await tmux('send-keys', 'Enter');
+        await waitForPane(/Workspaces \(2\)[^\n]*\n[^\n]*▣ project +\d+[^\n]*\n[^\n]*▢ other-project +1/);
+        await tmux('send-keys', 'Left');
+        await waitForPane(/❯ ▣ project +\d+/);
+        await tmux('send-keys', 'Down');
+        await waitForPane('Sessions in other-project');
+        await tmux('send-keys', 'Right');
+        await waitForPane('Recent message · Other project fixture reply');
+        // Reverse recency before switching so both assertions exercise cwd priority.
+        await utimes(otherSession, new Date(timestamp), new Date(timestamp));
+        await tmux('send-keys', 'Enter');
+        await waitForPane(/● Other project fixture reply/);
+        await tmux('send-keys', '-l', '/resume');
+        await waitForPane('/resume');
+        await tmux('send-keys', 'Enter');
+        await waitForPane(/Workspaces \(2\)[^\n]*\n[^\n]*▣ other-project +1[^\n]*\n[^\n]*▢ project +\d+/);
+        await tmux('send-keys', 'Escape');
+        await waitForPane('Workspaces (2)', false);
         await tmux('send-keys', 'C-d');
         await tmux('send-keys', 'C-d').catch(() => {});
         const deadline = Date.now() + 8000;
@@ -482,6 +513,7 @@ test('real Pi CLI and the backend append to the same native session', { timeout:
             assert.ok(Date.now() < deadline, 'dsh-tui did not exit');
             await new Promise(resolve => setTimeout(resolve, 100));
         }
+        await rm(otherSession);
     } else {
         const session = await backend.open({ kind: 'resume', sessionId: header.id, cwd }, host);
         try {
