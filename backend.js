@@ -1,3 +1,4 @@
+import { bundledSuggestionsReady } from './prompt-suggestions.js';
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -20,6 +21,7 @@ function tuiPackageRoot() {
 }
 
 async function hasPromptSuggestionSupport(root) {
+    if (bundledSuggestionsReady()) return true;
     try {
         const [policy, controls, composer] = await Promise.all([
             readFile(new URL('lib/types/adapter/channel/ui-policy.js', root), 'utf8'),

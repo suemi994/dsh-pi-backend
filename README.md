@@ -39,6 +39,18 @@ Pi 扩展的 `confirm` 弹窗会显示为权限批准，可选择允许一次或
 
 ## 宿主补丁
 
+### dsh-tui-standalone 0.21.2 自动建议
+
+让外部启动器在首次导入 backend registry 和宿主入口之前加载 [Pi 建议预加载模块](patches/pi-suggestions-preload.js)。例如在已有的 ESM 启动器中，`modules` 是该 profile 的 `node_modules` 目录，`join` 和 `pathToFileURL` 分别来自 `node:path` 和 `node:url`。
+
+```js
+await import(pathToFileURL(join(modules, '@suemi/dsh-pi-backend/patches/pi-suggestions-preload.js')));
+```
+
+也可以把该文件的绝对路径作为首个 Node `--import` 参数。保留原来的 Pi 注册逻辑，确保预加载模块与注册逻辑使用同一份插件。模块仅在独立版的 `lib/bundle/dsh-adapter/host-entry.js` 进程内通过 Node 加载钩子修改界面属性、事件转发和输入框，不写入宿主文件。三处全部匹配后才会自动请求建议。升级后若不再匹配，仍可使用 `/suggest`。
+
+### dsh-tui 0.20.2
+
 [dsh-tui 0.20.2 宿主补丁](patches/dsh-tui-0.20.2-pi-integration.patch) 通过 profile 的 pnpm `patchedDependencies` 应用到 `@deepseek-harness-tui/dsh-tui`。profile 已有同一个包的补丁时，把这些改动合入原补丁后重新安装。未应用补丁的宿主仍可用 `/pi-tree` 和 `/pi-fork` 访问 Pi 会话树及节点派生。
 
 启动或恢复 Pi 会话时，如果已安装的 dsh-tui 缺少自动建议的宿主支持，界面会显示警告。此时仍可用 `/suggest` 手动获取建议。
