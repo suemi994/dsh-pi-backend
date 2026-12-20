@@ -139,7 +139,14 @@ test('TUI-only Pi extension commands stay out of the host command menu', async t
             return {
                 commands: [
                     { name: 'plan', description: 'Plan mode', source: 'extension', sourceInfo: { source: 'npm:plan' } },
+                    { name: 'checkpoint', description: 'Create a manual checkpoint for /rewind (optional label)', source: 'extension', sourceInfo: { source: 'npm:@ayulab/pi-rewind' } },
+                    { name: 'checkpoints', description: 'Manage checkpoint storage for the current directory', source: 'extension', sourceInfo: { source: 'npm:@ayulab/pi-rewind' } },
                     { name: 'sidebar', description: 'Toggle sidebar', source: 'extension', sourceInfo: { source: 'git:github.com/suemi994/pi-sidebar' } },
+                    { name: 'btw', description: 'Sidebar BTW', source: 'extension', sourceInfo: { source: 'npm:@suemi994/pi-sidebar' } },
+                    { name: 'compact-view', description: 'Configure compact view', source: 'extension', sourceInfo: { source: 'npm:@suemi994/pi-compact-view' } },
+                    { name: 'context', description: 'AGY context view', source: 'extension', sourceInfo: { source: 'npm:@suemi994/pi-compact-view' } },
+                    { name: 'usage', description: 'AGY usage panel', source: 'extension', sourceInfo: { source: 'npm:@suemi994/pi-magpie-usage' } },
+                    { name: 'rpiv-todo-patch', description: 'Todo patch diagnostics', source: 'extension', sourceInfo: { source: 'local' } },
                     { name: 'open-tui', description: 'Open settings', source: 'extension', sourceInfo: { source: 'npm:pi-open-tui' } },
                     { name: 'tool-display', description: 'Tool rendering', source: 'extension', sourceInfo: { source: 'npm:pi-ui-enhancement' } },
                     { name: 'lens-widget-toggle', description: 'Toggle widget', source: 'extension', sourceInfo: { source: 'npm:pi-lens' } },
@@ -155,7 +162,7 @@ test('TUI-only Pi extension commands stay out of the host command menu', async t
     assert.deepEqual(localOverrides.map(command => command.name), ['tree', 'fork']);
     const commands = await list();
     assert.deepEqual(commands.map(command => command.name), [
-        'steer', 'tree', 'fork', 'suggest', 'pi-tree', 'pi-fork', 'pi-suggest', 'plan', 'council', 'skill:pi-subagents',
+        'steer', 'tree', 'fork', 'suggest', 'pi-tree', 'pi-fork', 'pi-suggest', 'plan', 'checkpoint', 'council', 'skill:pi-subagents',
     ]);
 });
 
@@ -205,8 +212,43 @@ test('Checkpoint restore only appears when a Pi extension provides it', async t 
 test('Typing a TUI-only command explains why it cannot run', async t => {
     const { session } = fixtureSession();
     t.after(() => session.dispose());
-    const result = await session.submit({ text: '/sidebar', clientMessageId: 'tui-only' }, 'turn');
-    assert.deepEqual(result, { accepted: false, reason: "/sidebar is only available in Pi's own TUI" });
+    for (const command of ['/sidebar', '/checkpoints', '/compact-view', '/usage', '/rpiv-todo-patch']) {
+        const result = await session.submit({ text: command, clientMessageId: `tui-only-${command}` }, 'turn');
+        assert.deepEqual(result, { accepted: false, reason: `${command} is only available in Pi's own TUI` });
+    }
+});
+
+test('Manual /checkpoint command runs through Pi RPC and emits command output', async t => {
+    const { session, events } = fixtureSession();
+    t.after(() => session.dispose());
+    const messages = [];
+    session.rpc = {
+        async request(type, payload) {
+            if (type === 'prompt') {
+                messages.push(payload.message);
+                session.onRecord({
+                    type: 'extension_ui_request',
+                    method: 'notify',
+                    notifyType: 'info',
+                    message: 'Checkpoint saved (abc1234, baseline snapshot)',
+                });
+                return { disposition: 'handled' };
+            }
+            if (type === 'get_session_stats') return { sessionId: session.sessionId, contextUsage: null };
+            if (type === 'get_entries') return { entries: [] };
+            if (type === 'get_state') return { sessionId: session.sessionId, model: { provider: 'mock', id: 'm', contextWindow: 1000 } };
+            return {};
+        },
+        async close() {},
+    };
+
+    const result = await session.submit({ text: '/checkpoint before refactor', clientMessageId: 'cp-1' }, 'turn');
+    assert.deepEqual(result, { accepted: true });
+    assert.deepEqual(messages, ['/checkpoint before refactor']);
+    assert.ok(events.some(event => event.type === 'user.message'
+        && event.source === 'command-output'
+        && event.label === '/checkpoint'
+        && event.text === 'Checkpoint saved (abc1234, baseline snapshot)'));
 });
 
 test('Pi emits step boundaries so dsh-tui can measure generation speed', async t => {

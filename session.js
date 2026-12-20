@@ -22,9 +22,12 @@ function ev(e) {
 // run in. TUI-only plugins such as pi-sidebar therefore keep advertising their
 // slash commands under RPC, where their `ctx.mode === "tui"` guards and
 // `ctx.ui.custom()` calls are no-ops. Hide those commands from dsh-tui's menu.
-const TUI_ONLY_COMMAND = /^(?:sidebar(?:-.*)?|sessions-manager|btw-resume|tool-view|tool-display|open-tui|lens-widget-toggle)$/u;
+const TUI_ONLY_COMMAND = /^(?:sidebar(?:-.*)?|sessions-manager|btw-resume|tool-view|tool-display|open-tui|lens-widget-toggle|compact-view|checkpoints|usage|rpiv-todo-patch)$/u;
 const TUI_ONLY_SOURCES = new Set([
     'git:github.com/suemi994/pi-sidebar',
+    'npm:@suemi994/pi-sidebar',
+    'npm:@suemi994/pi-compact-view',
+    'npm:@suemi994/pi-magpie-usage',
     'npm:pi-open-tui',
     'npm:pi-ui-enhancement',
 ]);
