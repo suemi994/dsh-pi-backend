@@ -39,15 +39,21 @@ Pi 扩展的 `confirm` 弹窗会显示为权限批准，可选择允许一次或
 
 ## 宿主补丁
 
-### dsh-tui-standalone 0.21.2 自动建议
+### dsh-tui-standalone 0.21.x
 
-让外部启动器在首次导入 backend registry 和宿主入口之前加载 [Pi 建议预加载模块](patches/pi-suggestions-preload.js)。例如在已有的 ESM 启动器中，`modules` 是该 profile 的 `node_modules` 目录，`join` 和 `pathToFileURL` 分别来自 `node:path` 和 `node:url`。
+让外部启动器在加载独立版宿主入口之前通过 Node `--import` 加载 [独立版预加载模块](patches/standalone-preload.js)：
 
-```js
-await import(pathToFileURL(join(modules, '@suemi/dsh-pi-backend/patches/pi-suggestions-preload.js')));
+```sh
+NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--import=\"$MODULES/@suemi/dsh-pi-backend/patches/standalone-preload.js\""
 ```
 
-也可以把该文件的绝对路径作为首个 Node `--import` 参数。保留原来的 Pi 注册逻辑，确保预加载模块与注册逻辑使用同一份插件。模块仅在独立版的 `lib/bundle/dsh-adapter/host-entry.js` 进程内通过 Node 加载钩子修改界面属性、事件转发和输入框，不写入宿主文件。三处全部匹配后才会自动请求建议。升级后若不再匹配，仍可使用 `/suggest`。
+该模块仅在独立版的 `lib/bundle/dsh-adapter/host-entry.js` 进程内生效，负责：
+
+- 在 `backend-registry` 注册 `pi` 后端；
+- 通过 Node 加载钩子应用完整的 Pi 宿主补丁（自动建议与 Tab 接受、`/tree`/`/fork`/`/init` 本地命令覆盖、Info 面板上下文占用与 `setStatus`/`setWidget`、`/resume` 工作区分组与预览），不修改磁盘上的宿主文件；升级 `dsh-tui` 后若锚点失配会发出告警并自动降级；
+- 支持 `DSH_TUI_EPHEMERAL=1`（向 Pi 传递 `--no-session` 且不写会话偏好）和 `DSH_TUI_CHECK_INTEGRATION=1` 启动自检。
+
+原有的 [Pi 建议预加载模块](patches/pi-suggestions-preload.js) 保持向后兼容。
 
 ### dsh-tui 0.20.2
 

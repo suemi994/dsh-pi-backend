@@ -48,8 +48,9 @@ export function patchSuggestions(part, source) {
 }
 
 // NODE_OPTIONS is inherited by Pi and its tools. Only hook the standalone host.
+const standalonePreloadKey = Symbol.for('dsh-pi-backend.standalone-preload');
 const entry = process.argv[1] ?? '';
-if (entry.endsWith('/@deepseek-harness-tui/dsh-tui/lib/bundle/dsh-adapter/host-entry.js')) {
+if (!globalThis[standalonePreloadKey] && entry.endsWith('/@deepseek-harness-tui/dsh-tui/lib/bundle/dsh-adapter/host-entry.js')) {
     const bundle = new URL('../', pathToFileURL(realpathSync(entry))).href;
     registerHooks({
         load(url, context, nextLoad) {

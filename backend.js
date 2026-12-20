@@ -54,6 +54,7 @@ export const piCliManifest = {
     id: 'pi',
     label: { kind: 'literal', text: 'pi' },
     shortLabel: 'pi',
+    product: 'pi',
     inTree: false,
     backendExport: 'backend',
     capabilities: ['permissions', 'questions', 'models', 'effort', 'compact', 'sideQuery', 'commands', 'context', 'images', 'rename', 'fork', 'rewind', 'workingActivity'],

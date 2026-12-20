@@ -361,6 +361,10 @@ export class PiCliSession {
     }
     async start() {
         if (!(await stat(this.cwd)).isDirectory()) throw new Error(`Missing Pi project directory: ${this.cwd}`);
+        const ephemeral = process.env.DSH_TUI_EPHEMERAL === '1';
+        if (ephemeral && this.sessionFile) {
+            throw new Error('Cannot resume a Pi session in ephemeral mode');
+        }
         if (this.sessionFile) {
             await requirePiSessionFile(this.sessionFile, this.piSessionId, this.cwd);
             const branch = await readPiBranch(this.sessionFile);
@@ -374,7 +378,10 @@ export class PiCliSession {
         }
         const args = ['--mode', 'rpc', '--extension', fileURLToPath(new URL('./rpc-extension.js', import.meta.url))];
         if (this.sessionFile) args.push('--session', this.sessionFile);
-        else args.push('--session-id', this.piSessionId);
+        else {
+            if (ephemeral) args.push('--no-session');
+            args.push('--session-id', this.piSessionId);
+        }
         if (this.modelOverride) args.push('--model', this.modelOverride);
         this.rpc = new PiRpc(args, this.cwd, record => this.onRecord(record), (error, closing) => {
             if (closing || this.status === 'disposed') return;
@@ -1095,6 +1102,9 @@ export class PiCliSession {
     }
 }
 export function piSessionPrefs(host) {
+    if (process.env.DSH_TUI_EPHEMERAL === '1') {
+        return { lastSession() {}, setLastSession() {}, touch() {}, forget() {} };
+    }
     const base = host.dataDir ?? join(host.cwd ?? process.cwd(), '.dsh-pi');
     const file = join(base, 'pi', 'sessions.json');
     const read = () => {

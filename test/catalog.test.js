@@ -13,10 +13,12 @@ test('Pi registers its public backend identifier and display labels as pi', asyn
     assert.equal(piCliBackend.id, 'pi');
     assert.equal(piCliManifest.label.text, 'pi');
     assert.equal(piCliManifest.shortLabel, 'pi');
+    assert.equal(piCliManifest.product, 'pi');
     assert.equal(piCliBackend.descriptor.label, 'pi');
     assert.equal(contribution.spec.id, 'pi');
     assert.equal(contribution.spec.label.text, 'pi');
     assert.equal(contribution.spec.shortLabel, 'pi');
+    assert.equal(contribution.spec.product, 'pi');
 });
 
 test('Pi fork files preserve the selected branch as a new native session', async t => {
